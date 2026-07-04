@@ -1,5 +1,6 @@
 {
   "name": "Pranni Tech Edu - Error Handler",
+  "active": false,
   "nodes": [
     {
       "parameters": {},

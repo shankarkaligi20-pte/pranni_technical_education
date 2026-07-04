@@ -1,5 +1,6 @@
 {
   "name": "Pranni Tech Edu - Automated YouTube Shorts",
+  "active": false,
   "nodes": [
     {
       "parameters": {},
