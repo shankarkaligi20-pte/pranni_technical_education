@@ -1,0 +1,81 @@
+{
+  "name": "Pranni Tech Edu - Faceless Educational Short",
+  "output_format": "mp4",
+  "width": 1080,
+  "height": 1920,
+  "duration": "audio",
+  "frame_rate": 30,
+  "elements": [
+    {
+      "type": "composition",
+      "name": "Background",
+      "track": 1,
+      "time": 0,
+      "duration": "100%",
+      "elements": [
+        {
+          "type": "shape",
+          "shape": "rectangle",
+          "fill_color": "#101820",
+          "width": "100%",
+          "height": "100%"
+        },
+        {
+          "type": "text",
+          "name": "Brand",
+          "text": "Pranni Tech Edu",
+          "x": "50%",
+          "y": "8%",
+          "width": "82%",
+          "height": "6%",
+          "x_alignment": "50%",
+          "y_alignment": "50%",
+          "font_family": "Inter",
+          "font_weight": "700",
+          "font_size": "4.8vh",
+          "fill_color": "#FEE715"
+        }
+      ]
+    },
+    {
+      "type": "audio",
+      "name": "Voiceover",
+      "track": 2,
+      "source": "{{voiceover_url}}"
+    },
+    {
+      "type": "text",
+      "name": "Title",
+      "track": 3,
+      "text": "{{title}}",
+      "x": "50%",
+      "y": "22%",
+      "width": "86%",
+      "height": "18%",
+      "x_alignment": "50%",
+      "y_alignment": "50%",
+      "font_family": "Inter",
+      "font_weight": "800",
+      "font_size": "7.2vh",
+      "fill_color": "#FFFFFF",
+      "background_color": "rgba(16, 24, 32, 0.65)"
+    },
+    {
+      "type": "text",
+      "name": "Captions",
+      "track": 4,
+      "text": "{{captions}}",
+      "x": "50%",
+      "y": "70%",
+      "width": "84%",
+      "height": "24%",
+      "x_alignment": "50%",
+      "y_alignment": "50%",
+      "font_family": "Inter",
+      "font_weight": "700",
+      "font_size": "5.4vh",
+      "fill_color": "#FFFFFF",
+      "background_color": "rgba(0, 0, 0, 0.58)"
+    }
+  ]
+}

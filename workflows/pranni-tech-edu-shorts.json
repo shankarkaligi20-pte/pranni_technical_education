@@ -1,0 +1,438 @@
+{
+  "name": "Pranni Tech Edu - Automated YouTube Shorts",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-1140, 120]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "daily-schedule",
+      "name": "Daily 7 AM Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-1140, -80]
+    },
+    {
+      "parameters": {
+        "documentId": "={{$env.GOOGLE_SHEET_ID}}",
+        "sheetName": {
+          "__rl": true,
+          "value": "Topics",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "read-topic-sheet",
+      "name": "Read Topic Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [-900, 20],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_IN_N8N",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ready = items\n  .map((item, index) => ({ ...item.json, _rowIndex: index + 2 }))\n  .filter(row => String(row.status || '').toLowerCase() === 'ready')\n  .sort((a, b) => Number(a.priority || 999) - Number(b.priority || 999));\n\nif (!ready.length) {\n  throw new Error('No ready topics found in Google Sheet.');\n}\n\nreturn [{ json: ready[0] }];"
+      },
+      "id": "pick-topic",
+      "name": "Pick Next Topic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-680, 20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.OPENAI_API_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": $env.OPENAI_MODEL || \"gpt-5\",\n  \"temperature\": 0.7,\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You write short, faceless educational YouTube Shorts scripts for Pranni Tech Edu. Return strict JSON with title, hook, voiceover, captions, visual_notes, and description. Target 35 to 55 seconds.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Create one educational short for topic: \" + $json.topic + \"\\nAudience: \" + ($json.audience || \"beginner tech learners\") + \"\\nNotes: \" + ($json.notes || \"\")\n    }\n  ]\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "openai-script",
+      "name": "OpenAI Script Generation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-440, 20]
+    },
+    {
+      "parameters": {
+        "jsCode": "const content = $json.choices?.[0]?.message?.content;\nif (!content) throw new Error('OpenAI did not return script content.');\nconst script = JSON.parse(content);\nconst source = $('Pick Next Topic').first().json;\nreturn [{\n  json: {\n    ...source,\n    script,\n    captionsText: Array.isArray(script.captions) ? script.captions.join('\\n') : String(script.captions || ''),\n    safeTitle: String(script.title || source.topic).replace(/[\\\\/:*?\"<>|]/g, '').slice(0, 80)\n  }\n}];"
+      },
+      "id": "parse-script",
+      "name": "Parse Script JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-200, 20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.elevenlabs.io/v1/text-to-speech/{{$env.ELEVENLABS_VOICE_ID}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "xi-api-key",
+              "value": "={{$env.ELEVENLABS_API_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "audio/mpeg"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": $json.script.voiceover,\n  \"model_id\": \"eleven_multilingual_v2\",\n  \"voice_settings\": {\n    \"stability\": 0.48,\n    \"similarity_boost\": 0.78,\n    \"style\": 0.18,\n    \"use_speaker_boost\": true\n  }\n}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "voiceover"
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "id": "elevenlabs-voice",
+      "name": "ElevenLabs Voice Generation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [40, 20]
+    },
+    {
+      "parameters": {
+        "name": "={{$('Parse Script JSON').first().json.safeTitle}}-voiceover.mp3",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_AUDIO_FOLDER_ID || $env.GOOGLE_DRIVE_FOLDER_ID}}",
+          "mode": "id"
+        },
+        "inputDataFieldName": "voiceover",
+        "options": {}
+      },
+      "id": "upload-voice-drive",
+      "name": "Upload Voice To Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [280, 20],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_IN_N8N",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const scriptData = $('Parse Script JSON').first().json;\nconst audioFile = $json;\nif (!audioFile.id) throw new Error('Google Drive did not return an audio file id.');\nreturn [{\n  json: {\n    ...scriptData,\n    audioFileId: audioFile.id,\n    audioUrl: `https://drive.google.com/uc?export=download&id=${audioFile.id}`\n  }\n}];"
+      },
+      "id": "build-audio-url",
+      "name": "Build Public Audio URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 20],
+      "notes": "The Google Drive audio folder must allow link-based downloads, or Creatomate will not be able to fetch the MP3."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.creatomate.com/v1/renders",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.CREATOMATE_API_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"template_id\": $env.CREATOMATE_TEMPLATE_ID,\n  \"modifications\": {\n    \"Title.text\": $('Parse Script JSON').first().json.script.title,\n    \"Captions.text\": $('Parse Script JSON').first().json.captionsText,\n    \"Voiceover.source\": $json.audioUrl\n  }\n}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "creatomate-render",
+      "name": "Creatomate Render Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 20]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $json;\nconst render = Array.isArray(response) ? response[0] : response;\nif (!render?.id) throw new Error('Creatomate did not return a render id.');\nreturn [{ json: { renderId: render.id, renderAttempts: 0 } }];"
+      },
+      "id": "init-render-poll",
+      "name": "Init Render Poll",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 20]
+    },
+    {
+      "parameters": {
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "id": "wait-for-render",
+      "name": "Wait 15 Seconds",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1240, 20],
+      "webhookId": "wait-for-pranni-render"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.creatomate.com/v1/renders/{{$json.renderId || $json[0]?.id || $json.id}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.CREATOMATE_API_KEY}}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "get-render",
+      "name": "Get Render Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1480, 20]
+    },
+    {
+      "parameters": {
+        "jsCode": "const render = Array.isArray($json) ? $json[0] : $json;\nconst waitItems = $items('Wait 15 Seconds');\nconst previous = waitItems[waitItems.length - 1]?.json || $('Init Render Poll').first().json;\nconst attempts = Number(previous.renderAttempts || 0) + 1;\nconst status = String(render.status || '').toLowerCase();\n\nif (['failed', 'error'].includes(status)) {\n  throw new Error(`Creatomate render failed: ${render.error_message || render.message || 'Unknown error'}`);\n}\n\nif (attempts > 20) {\n  throw new Error(`Creatomate render timed out after ${attempts} checks. Last status: ${status || 'unknown'}`);\n}\n\nreturn [{\n  json: {\n    ...render,\n    renderId: render.id || previous.renderId,\n    renderAttempts: attempts,\n    renderDone: status === 'succeeded' || status === 'completed',\n    renderStatus: status\n  }\n}];"
+      },
+      "id": "check-render-status",
+      "name": "Check Render Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1720, 20]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.renderDone}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "render-complete",
+      "name": "Render Complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1960, 20]
+    },
+    {
+      "parameters": {
+        "url": "={{$json.url}}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "video"
+            }
+          },
+          "timeout": 180000
+        }
+      },
+      "id": "download-video",
+      "name": "Download Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2200, 20]
+    },
+    {
+      "parameters": {
+        "name": "={{$('Parse Script JSON').first().json.safeTitle}}.mp4",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "={{$env.GOOGLE_DRIVE_FOLDER_ID}}",
+          "mode": "id"
+        },
+        "inputDataFieldName": "video",
+        "options": {}
+      },
+      "id": "upload-drive",
+      "name": "Upload To Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [2440, 20],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "REPLACE_IN_N8N",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": "={{$env.GOOGLE_SHEET_ID}}",
+        "sheetName": {
+          "__rl": true,
+          "value": "Topics",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "done",
+            "video_url": "={{$('Check Render Status').last().json.url}}",
+            "drive_file_id": "={{$json.id}}",
+            "generated_title": "={{$('Parse Script JSON').first().json.script.title}}",
+            "last_generated_at": "={{$now.toISO()}}"
+          },
+          "matchingColumns": ["topic"],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "update-sheet",
+      "name": "Update Topic Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2680, 20],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_IN_N8N",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[{"node": "Read Topic Sheet", "type": "main", "index": 0}]]
+    },
+    "Daily 7 AM Schedule": {
+      "main": [[{"node": "Read Topic Sheet", "type": "main", "index": 0}]]
+    },
+    "Read Topic Sheet": {
+      "main": [[{"node": "Pick Next Topic", "type": "main", "index": 0}]]
+    },
+    "Pick Next Topic": {
+      "main": [[{"node": "OpenAI Script Generation", "type": "main", "index": 0}]]
+    },
+    "OpenAI Script Generation": {
+      "main": [[{"node": "Parse Script JSON", "type": "main", "index": 0}]]
+    },
+    "Parse Script JSON": {
+      "main": [[{"node": "ElevenLabs Voice Generation", "type": "main", "index": 0}]]
+    },
+    "ElevenLabs Voice Generation": {
+      "main": [[{"node": "Upload Voice To Google Drive", "type": "main", "index": 0}]]
+    },
+    "Upload Voice To Google Drive": {
+      "main": [[{"node": "Build Public Audio URL", "type": "main", "index": 0}]]
+    },
+    "Build Public Audio URL": {
+      "main": [[{"node": "Creatomate Render Video", "type": "main", "index": 0}]]
+    },
+    "Creatomate Render Video": {
+      "main": [[{"node": "Init Render Poll", "type": "main", "index": 0}]]
+    },
+    "Init Render Poll": {
+      "main": [[{"node": "Wait 15 Seconds", "type": "main", "index": 0}]]
+    },
+    "Wait 15 Seconds": {
+      "main": [[{"node": "Get Render Result", "type": "main", "index": 0}]]
+    },
+    "Get Render Result": {
+      "main": [[{"node": "Check Render Status", "type": "main", "index": 0}]]
+    },
+    "Check Render Status": {
+      "main": [[{"node": "Render Complete?", "type": "main", "index": 0}]]
+    },
+    "Render Complete?": {
+      "main": [
+        [{"node": "Download Video", "type": "main", "index": 0}],
+        [{"node": "Wait 15 Seconds", "type": "main", "index": 0}]
+      ]
+    },
+    "Download Video": {
+      "main": [[{"node": "Upload To Google Drive", "type": "main", "index": 0}]]
+    },
+    "Upload To Google Drive": {
+      "main": [[{"node": "Update Topic Sheet", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "versionId": "1"
+}

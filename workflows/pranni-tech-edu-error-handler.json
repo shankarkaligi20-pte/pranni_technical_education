@@ -1,0 +1,72 @@
+{
+  "name": "Pranni Tech Edu - Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-420, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const error = $json.error || {};\nconst execution = $json.execution || {};\nconst workflow = $json.workflow || {};\n\nreturn [{\n  json: {\n    timestamp: new Date().toISOString(),\n    workflow: workflow.name || 'Unknown workflow',\n    execution_id: execution.id || '',\n    execution_url: execution.url || '',\n    last_node: execution.lastNodeExecuted || '',\n    message: error.message || error.description || JSON.stringify(error)\n  }\n}];"
+      },
+      "id": "format-error",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-180, 0]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": "={{$env.GOOGLE_SHEET_ID}}",
+        "sheetName": {
+          "__rl": true,
+          "value": "Errors",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{$json.timestamp}}",
+            "workflow": "={{$json.workflow}}",
+            "execution_id": "={{$json.execution_id}}",
+            "execution_url": "={{$json.execution_url}}",
+            "last_node": "={{$json.last_node}}",
+            "message": "={{$json.message}}"
+          },
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "append-error-log",
+      "name": "Append Error Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [60, 0],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REPLACE_IN_N8N",
+          "name": "Google Sheets account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [[{"node": "Format Error", "type": "main", "index": 0}]]
+    },
+    "Format Error": {
+      "main": [[{"node": "Append Error Log", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "versionId": "1"
+}
