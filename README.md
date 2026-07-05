@@ -104,7 +104,6 @@ In n8n, create OAuth credentials for:
 Then open the imported workflow and assign those credentials to:
 
 - `Read Topic Sheet`
-- `Upload Voice To Google Drive`
 - `Upload To Google Drive`
 - `Update Topic Sheet`
 - `Append Error Log` in the error handler workflow
@@ -121,7 +120,7 @@ Set `CREATOMATE_TEMPLATE_ID` to the template ID.
 
 `templates/creatomate-template.json` is a starter template reference. You can recreate it in Creatomate or adapt your own branded template.
 
-Important: Creatomate needs a reachable audio URL. This workflow uploads the ElevenLabs MP3 to Google Drive, then passes a direct download URL to Creatomate. The audio staging folder must allow link-based downloads. For stricter production setups, use S3, Cloudinary, or another signed URL storage service instead of public Drive links.
+Important: the recommended setup is to keep `Voiceover` as a Creatomate ElevenLabs voice layer and pass the script text into the render request. That avoids public audio URLs, CORS problems, and Drive link fragility.
 
 ## 6. Import Workflow
 
@@ -143,13 +142,11 @@ The schedule runs daily at 7:00 AM using `GENERIC_TIMEZONE`.
 1. Reads the `Topics` sheet.
 2. Picks the highest-priority row where `status = ready`.
 3. Generates a JSON script using OpenAI.
-4. Generates voiceover audio using ElevenLabs.
-5. Uploads the MP3 voiceover to Google Drive as a staging asset.
-6. Requests a Creatomate render.
-7. Polls Creatomate every 15 seconds until the render succeeds, fails, or times out.
-8. Downloads the MP4.
-9. Uploads the MP4 to Google Drive.
-10. Updates the source row in Google Sheets.
+4. Requests a Creatomate render and passes the script voiceover text into the template's ElevenLabs voice layer.
+5. Polls Creatomate every 15 seconds until the render succeeds, fails, or times out.
+6. Downloads the MP4.
+7. Uploads the MP4 to Google Drive.
+8. Updates the source row in Google Sheets.
 
 ## Deployment Notes
 

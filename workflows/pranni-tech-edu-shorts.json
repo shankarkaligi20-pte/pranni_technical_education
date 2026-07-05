@@ -78,7 +78,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"model\": $env.OPENAI_MODEL || \"gpt-5\",\n  \"temperature\": 0.7,\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You write short, faceless educational YouTube Shorts scripts for Pranni Tech Edu. Return strict JSON with title, hook, voiceover, captions, visual_notes, and description. Target 35 to 55 seconds.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Create one educational short for topic: \" + $json.topic + \"\\nAudience: \" + ($json.audience || \"beginner tech learners\") + \"\\nNotes: \" + ($json.notes || \"\")\n    }\n  ]\n}",
+        "jsonBody": "{\n  \"model\": \"{{$env.OPENAI_MODEL || 'gpt-5'}}\",\n  \"temperature\": 0.7,\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You write short, faceless educational YouTube Shorts scripts for Pranni Tech Edu. Return strict JSON with title, hook, voiceover, captions, visual_notes, and description. Target 35 to 55 seconds.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Create one educational short for topic: {{$json.topic}}\\nAudience: {{$json.audience || 'beginner tech learners'}}\\nNotes: {{$json.notes || ''}}\"\n    }\n  ]\n}",
         "options": {
           "timeout": 120000
         }
@@ -122,7 +122,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"text\": $json.script.voiceover,\n  \"model_id\": \"eleven_multilingual_v2\",\n  \"voice_settings\": {\n    \"stability\": 0.48,\n    \"similarity_boost\": 0.78,\n    \"style\": 0.18,\n    \"use_speaker_boost\": true\n  }\n}",
+        "jsonBody": "{\n  \"text\": \"{{$json.script.voiceover}}\",\n  \"model_id\": \"eleven_multilingual_v2\",\n  \"voice_settings\": {\n    \"stability\": 0.48,\n    \"similarity_boost\": 0.78,\n    \"style\": 0.18,\n    \"use_speaker_boost\": true\n  }\n}",
         "options": {
           "response": {
             "response": {
@@ -197,7 +197,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"template_id\": $env.CREATOMATE_TEMPLATE_ID,\n  \"modifications\": {\n    \"Title.text\": $('Parse Script JSON').first().json.script.title,\n    \"Captions.text\": $('Parse Script JSON').first().json.captionsText,\n    \"Voiceover.source\": $json.audioUrl\n  }\n}",
+        "jsonBody": "{\n  \"template_id\": \"{{$env.CREATOMATE_TEMPLATE_ID}}\",\n  \"modifications\": {\n    \"Title.text\": \"{{$('Parse Script JSON').first().json.script.title}}\",\n    \"Captions.text\": \"{{$('Parse Script JSON').first().json.captionsText}}\",\n    \"Voiceover.text\": \"{{$('Parse Script JSON').first().json.script.voiceover}}\"\n  }\n}",
         "options": {
           "timeout": 120000
         }
@@ -349,6 +349,7 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
+            "topic": "={{$('Pick Next Topic').first().json.topic}}",
             "status": "done",
             "video_url": "={{$('Check Render Status').last().json.url}}",
             "drive_file_id": "={{$json.id}}",
@@ -390,15 +391,6 @@
       "main": [[{"node": "Parse Script JSON", "type": "main", "index": 0}]]
     },
     "Parse Script JSON": {
-      "main": [[{"node": "ElevenLabs Voice Generation", "type": "main", "index": 0}]]
-    },
-    "ElevenLabs Voice Generation": {
-      "main": [[{"node": "Upload Voice To Google Drive", "type": "main", "index": 0}]]
-    },
-    "Upload Voice To Google Drive": {
-      "main": [[{"node": "Build Public Audio URL", "type": "main", "index": 0}]]
-    },
-    "Build Public Audio URL": {
       "main": [[{"node": "Creatomate Render Video", "type": "main", "index": 0}]]
     },
     "Creatomate Render Video": {
