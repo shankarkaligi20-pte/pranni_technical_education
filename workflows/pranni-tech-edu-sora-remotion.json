@@ -1,0 +1,205 @@
+{
+  "name": "Pranni Tech Edu - Sora Remotion Shorts",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-1180, 120]
+    },
+    {
+      "parameters": {"rule": {"interval": [{"field": "cronExpression", "expression": "0 7 * * *"}]}},
+      "id": "daily-schedule",
+      "name": "Daily 7 AM Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-1180, -80]
+    },
+    {
+      "parameters": {
+        "documentId": {"__rl": true, "value": "={{$env.GOOGLE_SHEET_ID}}", "mode": "id"},
+        "sheetName": {"__rl": true, "value": "Topics", "mode": "name"},
+        "options": {}
+      },
+      "id": "read-topic-sheet",
+      "name": "Read Topic Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [-940, 20],
+      "credentials": {"googleSheetsOAuth2Api": {"id": "vLn3Kt9Q7Qq1yavi", "name": "Google Sheets account"}}
+    },
+    {
+      "parameters": {
+        "jsCode": "const ready = items.map((item, index) => ({...item.json, _rowIndex: index + 2})).filter((row) => String(row.status || '').toLowerCase() === 'ready').sort((a, b) => Number(a.priority || 999) - Number(b.priority || 999));\nif (!ready.length) throw new Error('No ready topics found in Google Sheet.');\nreturn [{json: ready[0]}];"
+      },
+      "id": "pick-topic",
+      "name": "Pick Next Topic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-720, 20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {"parameters": [
+          {"name": "Authorization", "value": "=Bearer {{$env.OPENAI_API_KEY}}"},
+          {"name": "Content-Type", "value": "application/json"}
+        ]},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $env.OPENAI_MODEL || 'gpt-5', response_format: {type: 'json_object'}, messages: [{role: 'system', content: 'Create an English educational YouTube Short plan. Return strict JSON with title, description, voiceover, visual_style, and exactly 4 broad narrative scenes: hook, core concept, practical example, and conclusion. Each scene must contain video_prompt. The voiceover must be 45 to 60 seconds. Scene prompts must be visually reusable, match consecutive parts of the narration, and be safe for general audiences. Describe only fictional, unbranded environments, objects, interfaces, and anonymous adults. Never request a real logo, brand name, trademark, recognizable product design, copyrighted character, celebrity, public figure, written text, watermark, weapon, injury, or dialogue. For branded technology topics, represent the concept using generic abstract interface imagery rather than its logo or trademark.'}, {role: 'user', content: 'Topic: ' + $json.topic + '\\nAudience: ' + ($json.audience || 'beginner technology learners') + '\\nNotes: ' + ($json.notes || '')}] }) }}",
+        "options": {"timeout": 120000}
+      },
+      "id": "openai-scene-plan",
+      "name": "OpenAI Script And Scene Plan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-480, 20]
+    },
+    {
+      "parameters": {
+        "jsCode": "const source = $('Pick Next Topic').first().json;\nconst content = $json.choices?.[0]?.message?.content;\nif (!content) throw new Error('OpenAI returned no scene plan.');\nconst plan = JSON.parse(content);\nif (!plan.voiceover || !Array.isArray(plan.scenes) || plan.scenes.length < 4) throw new Error('Scene plan must include voiceover and at least 4 scenes.');\nplan.scenes = plan.scenes.slice(0, 4);\nconst safeTitle = String(plan.title || source.topic).replace(/[<>:/\\\\|?*]/g, '').trim().slice(0, 120);\nreturn [{json: {...source, plan, safeTitle}}];"
+      },
+      "id": "parse-scene-plan",
+      "name": "Parse Scene Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-240, 20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.RENDERER_URL}}/jobs",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ voiceover: $json.plan.voiceover, scenes: $json.plan.scenes, visualStyle: $json.plan.visual_style }) }}",
+        "options": {"timeout": 120000}
+      },
+      "id": "submit-render-job",
+      "name": "Submit Sora Remotion Job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [0, 20]
+    },
+    {
+      "parameters": {"amount": 15, "unit": "seconds"},
+      "id": "wait-renderer",
+      "name": "Wait 15 Seconds",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [240, 20],
+      "webhookId": "sora-remotion-wait"
+    },
+    {
+      "parameters": {
+        "url": "={{$env.RENDERER_URL}}/jobs/{{$json.id}}",
+        "options": {"timeout": 120000}
+      },
+      "id": "get-render-status",
+      "name": "Get Render Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 20]
+    },
+    {
+      "parameters": {
+        "jsCode": "if ($json.status === 'failed') throw new Error('Sora/Remotion job failed: ' + ($json.error || 'unknown error'));\nreturn items;"
+      },
+      "id": "check-render-error",
+      "name": "Check Render Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 20]
+    },
+    {
+      "parameters": {
+        "conditions": {"options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict"}, "conditions": [{"id": "render-done", "leftValue": "={{$json.status}}", "rightValue": "completed", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"},
+        "options": {}
+      },
+      "id": "render-complete",
+      "name": "Render Complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [960, 20]
+    },
+    {
+      "parameters": {
+        "url": "={{$env.RENDERER_URL}}/jobs/{{$json.id}}/video",
+        "options": {"response": {"response": {"responseFormat": "file", "outputPropertyName": "video"}}, "timeout": 120000}
+      },
+      "id": "download-rendered-video",
+      "name": "Download Rendered Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, -80]
+    },
+    {
+      "parameters": {
+        "name": "={{$('Parse Scene Plan').first().json.safeTitle}}.mp4",
+        "driveId": {"__rl": true, "mode": "list", "value": "My Drive"},
+        "folderId": {"__rl": true, "value": "={{$env.GOOGLE_DRIVE_FOLDER_ID}}", "mode": "id"},
+        "inputDataFieldName": "video",
+        "options": {}
+      },
+      "id": "upload-drive",
+      "name": "Upload To Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [1440, -80],
+      "credentials": {"googleDriveOAuth2Api": {"id": "sYayvlOB4pIEoshK", "name": "Google Drive account"}}
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {"__rl": true, "value": "={{$env.GOOGLE_SHEET_ID}}", "mode": "id"},
+        "sheetName": {"__rl": true, "value": "Topics", "mode": "name"},
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "topic": "={{$('Pick Next Topic').first().json.topic}}",
+            "status": "completed",
+            "video_url": "={{$json.webViewLink}}",
+            "drive_file_id": "={{$json.id}}",
+            "generated_title": "={{$('Parse Scene Plan').first().json.plan.title}}",
+            "last_generated_at": "={{$now.toISO()}}",
+            "error": ""
+          },
+          "matchingColumns": ["topic"],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "update-sheet",
+      "name": "Update Topic Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1680, -80],
+      "credentials": {"googleSheetsOAuth2Api": {"id": "vLn3Kt9Q7Qq1yavi", "name": "Google Sheets account"}}
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {"main": [[{"node": "Read Topic Sheet", "type": "main", "index": 0}]]},
+    "Daily 7 AM Schedule": {"main": [[{"node": "Read Topic Sheet", "type": "main", "index": 0}]]},
+    "Read Topic Sheet": {"main": [[{"node": "Pick Next Topic", "type": "main", "index": 0}]]},
+    "Pick Next Topic": {"main": [[{"node": "OpenAI Script And Scene Plan", "type": "main", "index": 0}]]},
+    "OpenAI Script And Scene Plan": {"main": [[{"node": "Parse Scene Plan", "type": "main", "index": 0}]]},
+    "Parse Scene Plan": {"main": [[{"node": "Submit Sora Remotion Job", "type": "main", "index": 0}]]},
+    "Submit Sora Remotion Job": {"main": [[{"node": "Wait 15 Seconds", "type": "main", "index": 0}]]},
+    "Wait 15 Seconds": {"main": [[{"node": "Get Render Status", "type": "main", "index": 0}]]},
+    "Get Render Status": {"main": [[{"node": "Check Render Error", "type": "main", "index": 0}]]},
+    "Check Render Error": {"main": [[{"node": "Render Complete?", "type": "main", "index": 0}]]},
+    "Render Complete?": {"main": [[{"node": "Download Rendered Video", "type": "main", "index": 0}], [{"node": "Wait 15 Seconds", "type": "main", "index": 0}]]},
+    "Download Rendered Video": {"main": [[{"node": "Upload To Google Drive", "type": "main", "index": 0}]]},
+    "Upload To Google Drive": {"main": [[{"node": "Update Topic Sheet", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1", "timezone": "Asia/Kolkata"},
+  "active": false,
+  "pinData": {},
+  "versionId": "bb29f332-f4a7-4a88-a104-d58b76a83b17",
+  "meta": {"templateCredsSetupCompleted": false},
+  "tags": []
+}

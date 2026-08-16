@@ -21,6 +21,8 @@ services:
       - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=${N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS:-true}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OPENAI_MODEL=${OPENAI_MODEL:-gpt-5}
+      - SORA_MODEL=${SORA_MODEL:-sora-2}
+      - SORA_CLIP_SECONDS=${SORA_CLIP_SECONDS:-8}
       - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY}
       - ELEVENLABS_VOICE_ID=${ELEVENLABS_VOICE_ID}
       - CREATOMATE_API_KEY=${CREATOMATE_API_KEY}
@@ -29,11 +31,33 @@ services:
       - GOOGLE_DRIVE_FOLDER_ID=${GOOGLE_DRIVE_FOLDER_ID}
       - GOOGLE_AUDIO_FOLDER_ID=${GOOGLE_AUDIO_FOLDER_ID}
       - CHANNEL_NAME=${CHANNEL_NAME:-Pranni Tech Edu}
+      - RENDERER_URL=http://renderer:3000
     volumes:
       - n8n_data:/home/node/.n8n
       - ./workflows:/workflows:ro
       - ./prompts:/prompts:ro
       - ./templates:/templates:ro
 
+  renderer:
+    build:
+      context: ./renderer
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - PORT=3000
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - SORA_MODEL=${SORA_MODEL:-sora-2}
+      - SORA_CLIP_SECONDS=${SORA_CLIP_SECONDS:-8}
+      - ELEVENLABS_API_KEY=${ELEVENLABS_API_KEY}
+      - ELEVENLABS_VOICE_ID=${ELEVENLABS_VOICE_ID}
+      - PEXELS_API_KEY=${PEXELS_API_KEY}
+      - CHANNEL_NAME=${CHANNEL_NAME:-Pranni Tech Edu}
+    ports:
+      - "${RENDERER_PORT:-3000}:3000"
+    volumes:
+      - renderer_data:/data
+
 volumes:
   n8n_data:
+  renderer_data:

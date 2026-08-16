@@ -1,4 +1,7 @@
 .env
+renderer/node_modules/
+renderer/.remotion/
+renderer/data/
 .env.*
 !.env.example
 n8n_data/

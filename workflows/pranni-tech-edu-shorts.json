@@ -141,42 +141,49 @@
     },
     {
       "parameters": {
-        "name": "={{$('Parse Script JSON').first().json.safeTitle}}-voiceover.mp3",
-        "driveId": {
-          "__rl": true,
-          "mode": "list",
-          "value": "My Drive"
+        "method": "POST",
+        "url": "=https://api.cloudinary.com/v1_1/{{$env.CLOUDINARY_CLOUD_NAME}}/video/upload",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formData",
+              "name": "upload_preset",
+              "value": "={{$env.CLOUDINARY_UPLOAD_PRESET}}"
+            },
+            {
+              "parameterType": "formData",
+              "name": "folder",
+              "value": "={{$env.CLOUDINARY_FOLDER || 'pranni-tech-edu/voiceovers'}}"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "voiceover"
+            }
+          ]
         },
-        "folderId": {
-          "__rl": true,
-          "value": "={{$env.GOOGLE_AUDIO_FOLDER_ID || $env.GOOGLE_DRIVE_FOLDER_ID}}",
-          "mode": "id"
-        },
-        "inputDataFieldName": "voiceover",
-        "options": {}
+        "options": {
+          "timeout": 120000
+        }
       },
       "id": "upload-voice-drive",
-      "name": "Upload Voice To Google Drive",
-      "type": "n8n-nodes-base.googleDrive",
-      "typeVersion": 3,
-      "position": [280, 20],
-      "credentials": {
-        "googleDriveOAuth2Api": {
-          "id": "REPLACE_IN_N8N",
-          "name": "Google Drive account"
-        }
-      }
+      "name": "Upload Voice To Cloudinary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [280, 20]
     },
     {
       "parameters": {
-        "jsCode": "const scriptData = $('Parse Script JSON').first().json;\nconst audioFile = $json;\nif (!audioFile.id) throw new Error('Google Drive did not return an audio file id.');\nreturn [{\n  json: {\n    ...scriptData,\n    audioFileId: audioFile.id,\n    audioUrl: `https://drive.google.com/uc?export=download&id=${audioFile.id}`\n  }\n}];"
+        "jsCode": "const scriptData = $('Parse Script JSON').first().json;\nconst upload = $json;\nif (!upload.secure_url) throw new Error('Cloudinary did not return a secure_url.');\nreturn [{\n  json: {\n    ...scriptData,\n    cloudinaryPublicId: upload.public_id,\n    audioUrl: upload.secure_url\n  }\n}];"
       },
       "id": "build-audio-url",
-      "name": "Build Public Audio URL",
+      "name": "Build Cloudinary Audio URL",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [520, 20],
-      "notes": "The Google Drive audio folder must allow link-based downloads, or Creatomate will not be able to fetch the MP3."
+      "notes": "Cloudinary must return a direct secure_url for the MP3 so Creatomate can fetch it without auth or redirects."
     },
     {
       "parameters": {
@@ -197,7 +204,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "{\n  \"template_id\": \"{{$env.CREATOMATE_TEMPLATE_ID}}\",\n  \"modifications\": {\n    \"Title.text\": \"{{$('Parse Script JSON').first().json.script.title}}\",\n    \"Captions.text\": \"{{$('Parse Script JSON').first().json.captionsText}}\",\n    \"Voiceover.text\": \"{{$('Parse Script JSON').first().json.script.voiceover}}\"\n  }\n}",
+        "jsonBody": "{\n  \"template_id\": \"{{$env.CREATOMATE_TEMPLATE_ID}}\",\n  \"modifications\": {\n    \"Title.text\": \"{{$('Parse Script JSON').first().json.script.title}}\",\n    \"Captions.text\": \"{{$('Parse Script JSON').first().json.captionsText}}\",\n    \"Voiceover.source\": \"{{$json.audioUrl}}\"\n  }\n}",
         "options": {
           "timeout": 120000
         }
@@ -391,6 +398,15 @@
       "main": [[{"node": "Parse Script JSON", "type": "main", "index": 0}]]
     },
     "Parse Script JSON": {
+      "main": [[{"node": "ElevenLabs Voice Generation", "type": "main", "index": 0}]]
+    },
+    "ElevenLabs Voice Generation": {
+      "main": [[{"node": "Upload Voice To Cloudinary", "type": "main", "index": 0}]]
+    },
+    "Upload Voice To Cloudinary": {
+      "main": [[{"node": "Build Cloudinary Audio URL", "type": "main", "index": 0}]]
+    },
+    "Build Cloudinary Audio URL": {
       "main": [[{"node": "Creatomate Render Video", "type": "main", "index": 0}]]
     },
     "Creatomate Render Video": {

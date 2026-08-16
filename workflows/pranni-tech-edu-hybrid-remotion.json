@@ -1,0 +1,204 @@
+{
+  "name": "Pranni Tech Edu - Hybrid Sora Pexels Remotion",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "hybrid-manual-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-1180, 120]
+    },
+    {
+      "parameters": {"rule": {"interval": [{"field": "cronExpression", "expression": "0 7 * * *"}]}},
+      "id": "hybrid-daily-schedule",
+      "name": "Daily 7 AM Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-1180, -80]
+    },
+    {
+      "parameters": {
+        "documentId": {"__rl": true, "value": "={{$env.GOOGLE_SHEET_ID}}", "mode": "id"},
+        "sheetName": {"__rl": true, "value": "Topics", "mode": "name"},
+        "options": {}
+      },
+      "id": "hybrid-read-topic-sheet",
+      "name": "Read Topic Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [-940, 20],
+      "credentials": {"googleSheetsOAuth2Api": {"id": "vLn3Kt9Q7Qq1yavi", "name": "Google Sheets account"}}
+    },
+    {
+      "parameters": {
+        "jsCode": "const ready = items.map((item, index) => ({...item.json, _rowIndex: index + 2})).filter((row) => String(row.status || '').toLowerCase() === 'ready').sort((a, b) => Number(a.priority || 999) - Number(b.priority || 999));\nif (!ready.length) throw new Error('No ready topics found in Google Sheet.');\nreturn [{json: ready[0]}];"
+      },
+      "id": "hybrid-pick-topic",
+      "name": "Pick Next Topic",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-720, 20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {"parameters": [
+          {"name": "Authorization", "value": "=Bearer {{$env.OPENAI_API_KEY}}"},
+          {"name": "Content-Type", "value": "application/json"}
+        ]},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $env.OPENAI_MODEL || 'gpt-5', response_format: {type: 'json_object'}, messages: [{role: 'system', content: 'Create an English educational YouTube Short plan. Return strict JSON with title, description, voiceover, visual_style, and exactly 4 scenes: hook, core concept, practical example, and conclusion. Every scene must contain video_prompt and stock_query. The voiceover must be 45 to 60 seconds. Scene 1 video_prompt is for one premium AI-generated opening hook. Scenes 2 to 4 stock_query values must each be concise 2-to-5-word English search phrases likely to return relevant professional portrait stock footage; use generic visual concepts rather than product names. All visuals must be safe, fictional and unbranded. Never request logos, trademarks, recognizable products, copyrighted characters, celebrities, public figures, written text, watermarks, weapons, injury or dialogue.'}, {role: 'user', content: 'Topic: ' + $json.topic + '\\nAudience: ' + ($json.audience || 'beginner technology learners') + '\\nNotes: ' + ($json.notes || '')}] }) }}",
+        "options": {"timeout": 120000}
+      },
+      "id": "hybrid-openai-plan",
+      "name": "OpenAI Hybrid Script And Scene Plan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-480, 20]
+    },
+    {
+      "parameters": {
+        "jsCode": "const source = $('Pick Next Topic').first().json;\nconst content = $json.choices?.[0]?.message?.content;\nif (!content) throw new Error('OpenAI returned no hybrid scene plan.');\nconst plan = JSON.parse(content);\nif (!plan.voiceover || !Array.isArray(plan.scenes) || plan.scenes.length < 4) throw new Error('Hybrid plan must include voiceover and at least 4 scenes.');\nplan.scenes = plan.scenes.slice(0, 4).map((scene, index) => ({...scene, stock_query: String(scene.stock_query || (index === 0 ? 'abstract technology' : 'modern technology')).trim()}));\nconst safeTitle = String(plan.title || source.topic).replace(/[<>:/\\\\|?*]/g, '').trim().slice(0, 120);\nreturn [{json: {...source, plan, safeTitle}}];"
+      },
+      "id": "hybrid-parse-plan",
+      "name": "Parse Hybrid Scene Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-240, 20]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.RENDERER_URL}}/jobs",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ mode: 'hybrid', voiceover: $json.plan.voiceover, scenes: $json.plan.scenes, visualStyle: $json.plan.visual_style }) }}",
+        "options": {"timeout": 120000}
+      },
+      "id": "hybrid-submit-job",
+      "name": "Submit Hybrid Remotion Job",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [0, 20]
+    },
+    {
+      "parameters": {"amount": 15, "unit": "seconds"},
+      "id": "hybrid-wait-renderer",
+      "name": "Wait 15 Seconds",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [240, 20],
+      "webhookId": "hybrid-sora-pexels-remotion-wait"
+    },
+    {
+      "parameters": {
+        "url": "={{$env.RENDERER_URL}}/jobs/{{$json.id}}",
+        "options": {"timeout": 120000}
+      },
+      "id": "hybrid-get-status",
+      "name": "Get Hybrid Render Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 20]
+    },
+    {
+      "parameters": {
+        "jsCode": "if ($json.status === 'failed') throw new Error('Hybrid render failed: ' + ($json.error || 'unknown error'));\nreturn items;"
+      },
+      "id": "hybrid-check-error",
+      "name": "Check Hybrid Render Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 20]
+    },
+    {
+      "parameters": {
+        "conditions": {"options": {"caseSensitive": true, "leftValue": "", "typeValidation": "strict"}, "conditions": [{"id": "hybrid-render-done", "leftValue": "={{$json.status}}", "rightValue": "completed", "operator": {"type": "string", "operation": "equals"}}], "combinator": "and"},
+        "options": {}
+      },
+      "id": "hybrid-render-complete",
+      "name": "Hybrid Render Complete?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [960, 20]
+    },
+    {
+      "parameters": {
+        "url": "={{$env.RENDERER_URL}}/jobs/{{$json.id}}/video",
+        "options": {"response": {"response": {"responseFormat": "file", "outputPropertyName": "video"}}, "timeout": 120000}
+      },
+      "id": "hybrid-download-video",
+      "name": "Download Hybrid Video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, -80]
+    },
+    {
+      "parameters": {
+        "name": "={{$('Parse Hybrid Scene Plan').first().json.safeTitle}}.mp4",
+        "driveId": {"__rl": true, "mode": "list", "value": "My Drive"},
+        "folderId": {"__rl": true, "value": "={{$env.GOOGLE_DRIVE_FOLDER_ID}}", "mode": "id"},
+        "inputDataFieldName": "video",
+        "options": {}
+      },
+      "id": "hybrid-upload-drive",
+      "name": "Upload Hybrid Video To Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [1440, -80],
+      "credentials": {"googleDriveOAuth2Api": {"id": "sYayvlOB4pIEoshK", "name": "Google Drive account"}}
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {"__rl": true, "value": "={{$env.GOOGLE_SHEET_ID}}", "mode": "id"},
+        "sheetName": {"__rl": true, "value": "Topics", "mode": "name"},
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "topic": "={{$('Pick Next Topic').first().json.topic}}",
+            "status": "completed",
+            "video_url": "={{$json.webViewLink}}",
+            "drive_file_id": "={{$json.id}}",
+            "generated_title": "={{$('Parse Hybrid Scene Plan').first().json.plan.title}}",
+            "last_generated_at": "={{$now.toISO()}}",
+            "error": ""
+          },
+          "matchingColumns": ["topic"],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "hybrid-update-sheet",
+      "name": "Update Topic Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1680, -80],
+      "credentials": {"googleSheetsOAuth2Api": {"id": "vLn3Kt9Q7Qq1yavi", "name": "Google Sheets account"}}
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {"main": [[{"node": "Read Topic Sheet", "type": "main", "index": 0}]]},
+    "Daily 7 AM Schedule": {"main": [[{"node": "Read Topic Sheet", "type": "main", "index": 0}]]},
+    "Read Topic Sheet": {"main": [[{"node": "Pick Next Topic", "type": "main", "index": 0}]]},
+    "Pick Next Topic": {"main": [[{"node": "OpenAI Hybrid Script And Scene Plan", "type": "main", "index": 0}]]},
+    "OpenAI Hybrid Script And Scene Plan": {"main": [[{"node": "Parse Hybrid Scene Plan", "type": "main", "index": 0}]]},
+    "Parse Hybrid Scene Plan": {"main": [[{"node": "Submit Hybrid Remotion Job", "type": "main", "index": 0}]]},
+    "Submit Hybrid Remotion Job": {"main": [[{"node": "Wait 15 Seconds", "type": "main", "index": 0}]]},
+    "Wait 15 Seconds": {"main": [[{"node": "Get Hybrid Render Status", "type": "main", "index": 0}]]},
+    "Get Hybrid Render Status": {"main": [[{"node": "Check Hybrid Render Error", "type": "main", "index": 0}]]},
+    "Check Hybrid Render Error": {"main": [[{"node": "Hybrid Render Complete?", "type": "main", "index": 0}]]},
+    "Hybrid Render Complete?": {"main": [[{"node": "Download Hybrid Video", "type": "main", "index": 0}], [{"node": "Wait 15 Seconds", "type": "main", "index": 0}]]},
+    "Download Hybrid Video": {"main": [[{"node": "Upload Hybrid Video To Google Drive", "type": "main", "index": 0}]]},
+    "Upload Hybrid Video To Google Drive": {"main": [[{"node": "Update Topic Sheet", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1", "timezone": "Asia/Kolkata"},
+  "active": false,
+  "pinData": {},
+  "meta": {"templateCredsSetupCompleted": false},
+  "tags": []
+}

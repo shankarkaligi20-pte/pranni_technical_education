@@ -1,10 +1,39 @@
 # Pranni Tech Edu Shorts Automation
 
+## Sora + Remotion workflow
+
+`workflows/pranni-tech-edu-sora-remotion.json` is the recommended automated pipeline. It replaces Creatomate and the public-audio staging step with:
+
+- an OpenAI-generated English script and four reusable visual scene prompts;
+- Sora 2 vertical scene generation;
+- ElevenLabs speech with character-level timestamps;
+- local Remotion rendering at 1080x1920 with synchronized English captions;
+- Google Drive upload and Google Sheets status updates.
+
+Start both n8n and the renderer:
+
+```bash
+docker compose up -d --build
+```
+
+Health check:
+
+```text
+http://localhost:3000/health
+```
+
+Import `workflows/pranni-tech-edu-sora-remotion.json`, assign the existing Google Sheets and Google Drive credentials, and test with the Manual Trigger before activating the schedule. Sora access must be enabled for the configured OpenAI API project. Each run creates four Sora clips; Remotion reuses them with alternate motion, framing, and color treatments until the narration ends.
+
+## Lower-cost hybrid workflow
+
+`workflows/pranni-tech-edu-hybrid-remotion.json` preserves the original workflow and creates a separate inactive option. It generates one premium Sora hook, downloads three portrait stock clips through the free Pexels API, and combines them with the existing ElevenLabs timestamped voiceover, captions, branding, and Remotion editing. Add `PEXELS_API_KEY` to `.env` before testing. The rendered Short includes a small Pexels footage credit, and the job result retains individual creator/source URLs.
+
 Automated YouTube Shorts generation system for faceless educational videos. The stack runs n8n in Docker and connects:
 
 - Google Sheets as the topic database
 - OpenAI for script generation
 - ElevenLabs for voice generation
+- Cloudinary for MP3 staging
 - Creatomate for video rendering
 - Google Drive for final video storage
 
@@ -43,14 +72,16 @@ Fill in:
 
 - `N8N_ENCRYPTION_KEY`: a random 32+ character string.
 - `N8N_BASIC_AUTH_PASSWORD`: a strong password.
-- `OPENAI_API_KEY`
-- `ELEVENLABS_API_KEY`
-- `ELEVENLABS_VOICE_ID`
-- `CREATOMATE_API_KEY`
-- `CREATOMATE_TEMPLATE_ID`
-- `GOOGLE_SHEET_ID`
-- `GOOGLE_DRIVE_FOLDER_ID`
-- `GOOGLE_AUDIO_FOLDER_ID`, optional but recommended for staged MP3 voiceovers
+ - `OPENAI_API_KEY`
+ - `ELEVENLABS_API_KEY`
+ - `ELEVENLABS_VOICE_ID`
+ - `CREATOMATE_API_KEY`
+ - `CREATOMATE_TEMPLATE_ID`
+  - `CLOUDINARY_CLOUD_NAME`
+  - `CLOUDINARY_UPLOAD_PRESET`
+  - `CLOUDINARY_FOLDER`, optional
+ - `GOOGLE_SHEET_ID`
+ - `GOOGLE_DRIVE_FOLDER_ID`
 
 On Windows PowerShell, generate an encryption key with:
 
@@ -104,7 +135,6 @@ In n8n, create OAuth credentials for:
 Then open the imported workflow and assign those credentials to:
 
 - `Read Topic Sheet`
-- `Upload To Google Drive`
 - `Update Topic Sheet`
 - `Append Error Log` in the error handler workflow
 
@@ -120,7 +150,7 @@ Set `CREATOMATE_TEMPLATE_ID` to the template ID.
 
 `templates/creatomate-template.json` is a starter template reference. You can recreate it in Creatomate or adapt your own branded template.
 
-Important: the recommended setup is to keep `Voiceover` as a Creatomate ElevenLabs voice layer and pass the script text into the render request. That avoids public audio URLs, CORS problems, and Drive link fragility.
+Important: for this workflow we use your ElevenLabs subscription in n8n, upload the MP3 to Cloudinary, and then pass Cloudinary's direct `secure_url` to Creatomate. That gives Creatomate a stable public audio URL without depending on Google Drive.
 
 ## 6. Import Workflow
 
@@ -142,11 +172,13 @@ The schedule runs daily at 7:00 AM using `GENERIC_TIMEZONE`.
 1. Reads the `Topics` sheet.
 2. Picks the highest-priority row where `status = ready`.
 3. Generates a JSON script using OpenAI.
-4. Requests a Creatomate render and passes the script voiceover text into the template's ElevenLabs voice layer.
-5. Polls Creatomate every 15 seconds until the render succeeds, fails, or times out.
-6. Downloads the MP4.
-7. Uploads the MP4 to Google Drive.
-8. Updates the source row in Google Sheets.
+4. Generates voiceover audio using ElevenLabs.
+5. Uploads the MP3 voiceover to Cloudinary as a staging asset.
+6. Requests a Creatomate render and passes the Cloudinary audio URL into the template.
+7. Polls Creatomate every 15 seconds until the render succeeds, fails, or times out.
+8. Downloads the MP4.
+9. Uploads the MP4 to Google Drive.
+10. Updates the source row in Google Sheets.
 
 ## Deployment Notes
 
@@ -171,7 +203,6 @@ For production:
 
 ## Next Improvements
 
-- Replace public Drive audio staging with S3, Cloudinary, or signed URL storage.
 - Add a YouTube upload node after Drive approval.
 - Add an approval column such as `approved_for_publish`.
 - Add per-topic style fields like `tone`, `duration`, and `visual_style`.
